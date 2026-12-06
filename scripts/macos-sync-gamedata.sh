@@ -100,12 +100,37 @@ fi
   exit 1
 }
 
-mkdir -p "$TARGET"
+# Everything below deletes inside TARGET, so resolve both paths and refuse
+# overlapping trees: "--target <source>" would otherwise delete the game.
+SOURCE="$(cd "$SOURCE" && pwd -P)" || exit 1
+mkdir -p "$TARGET" || exit 1
+TARGET="$(cd "$TARGET" && pwd -P)" || exit 1
+case "$TARGET/" in
+  "$SOURCE/"*)
+    echo "refusing to sync: target is inside the source ($TARGET)" >&2
+    exit 1
+    ;;
+esac
+case "$SOURCE/" in
+  "$TARGET/"*)
+    echo "refusing to sync: source is inside the target ($SOURCE)" >&2
+    exit 1
+    ;;
+esac
+[ "$SOURCE" != "$TARGET" ] || {
+  echo "refusing to sync: source and target are the same directory" >&2
+  exit 1
+}
 
 copy_entry() {
   local name="$1"
-  [ -e "$SOURCE/$name" ] || return 0
-  rm -rf "$TARGET/$name"
+  if [ ! -e "$SOURCE/$name" ]; then
+    # The source is authoritative: a re-sync from a different depot must not
+    # leave stale copies (e.g. osx/ from the macOS depot) behind.
+    rm -rf "${TARGET:?}/$name"
+    return 0
+  fi
+  rm -rf "${TARGET:?}/$name"
   # cp -c clones on APFS; fall back to a plain copy elsewhere.
   cp -cR "$SOURCE/$name" "$TARGET/$name" 2>/dev/null || cp -R "$SOURCE/$name" "$TARGET/$name"
 }
@@ -120,11 +145,11 @@ is_runtime_owned() {
   return 1
 }
 
-for stale in mscorlib.dll System.dll "$TARGET"/System.*.dll Mono.Posix.dll Mono.Security.dll \
+for stale in mscorlib.dll System.dll System.*.dll Mono.Posix.dll Mono.Security.dll \
   config.xml TheSwapper.bin.osx; do
-  [ -e "$stale" ] && rm -rf "$stale"
+  rm -rf "${TARGET:?}/$stale"
 done
-rm -rf "$TARGET/mono"
+rm -rf "${TARGET:?}/mono"
 
 echo "source: $SOURCE"
 echo "target: $TARGET"
@@ -147,6 +172,11 @@ done
 for config in "$SOURCE"/*.dll.config "$SOURCE"/*.exe.config; do
   [ -e "$config" ] || continue
   copy_entry "$(basename "$config")"
+done
+
+for entry in "$TARGET"/*.dll "$TARGET"/*.dll.config "$TARGET"/*.exe.config; do
+  [ -e "$entry" ] || continue
+  [ -e "$SOURCE/$(basename "$entry")" ] || rm -rf "$entry"
 done
 
 [ -f "$TARGET/TheSwapper.exe" ] || {

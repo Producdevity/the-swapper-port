@@ -63,6 +63,27 @@ static R (*Reverb_SetProperties)(void *, const void *);
 static R (*Reverb_Set3DAttributes)(void *, V *, float, float);
 
 static void *system_handle;
+
+/* The zone preset the game actually sends (percent diffusion/density, 16 s decay). */
+static void fill_preset(ReverbProps *preset, float decay_time) {
+    memset(preset, 0, sizeof(*preset));
+    preset->env_diffusion = 1000.0f;
+    preset->room = -350;
+    preset->decay_time = decay_time;
+    preset->decay_hf_ratio = 0.35f;
+    preset->decay_lf_ratio = 1.0f;
+    preset->reflections = -1000;
+    preset->reflections_delay = 0.02f;
+    preset->reverb = 100;
+    preset->reverb_delay = 0.04f;
+    preset->modulation_time = 0.25f;
+    preset->hf_reference = 2854.0f;
+    preset->lf_reference = 250.0f;
+    preset->diffusion = 80.0f;
+    preset->density = 50.0f;
+}
+
+static R (*Reverb_Release)(void *);
 static const char *asset_root;
 static int callback_hits;
 static int failures;
@@ -214,6 +235,7 @@ int main(int argc, char **argv) {
     BIND(ChannelGroup_SetPaused);
     BIND(Reverb_SetProperties);
     BIND(Reverb_Set3DAttributes);
+    BIND(Reverb_Release);
     BIND(Channel_Stop);
     BIND(ChannelGroup_Stop);
     BIND(System_GetMasterChannelGroup);
@@ -369,6 +391,7 @@ int main(int argc, char **argv) {
         Stats stats = measure(getenv("SDL_DISKAUDIOFILE"));
         CHECK(stats.peak > 50.0 && stats.peak <= 32767.0,
               "hostile reverb preset keeps output finite (peak %.0f)", stats.peak);
+        Reverb_Release(reverb);
     }
 
     /* 9. the exact zone preset that used to make the reverb run away. */
@@ -376,22 +399,9 @@ int main(int argc, char **argv) {
     {
         void *reverb = NULL;
         ReverbProps preset;
-        memset(&preset, 0, sizeof(preset));
-        preset.env_diffusion = 1000.0f;
-        preset.room = -350;
-        preset.decay_time = 16.0f;
-        preset.decay_hf_ratio = 0.35f;
-        preset.decay_lf_ratio = 1.0f;
-        preset.reflections = -1000;
-        preset.reflections_delay = 0.02f;
-        preset.reverb = 100;
-        preset.reverb_delay = 0.04f;
-        preset.modulation_time = 0.25f;
-        preset.hf_reference = 2854.0f;
-        preset.lf_reference = 250.0f;
-        preset.diffusion = 80.0f; /* percent, as FMOD Ex documents it */
-        preset.density = 50.0f;
+        fill_preset(&preset, 16.0f);
         System_CreateReverb(system_handle, &reverb);
+        CHECK(reverb != NULL, "reverb slot available for the runaway preset");
         Reverb_SetProperties(reverb, &preset);
         V origin = {0.0f, 0.0f, 0.0f};
         Reverb_Set3DAttributes(reverb, &origin, 0.0f, 10000.0f);
@@ -410,35 +420,27 @@ int main(int argc, char **argv) {
         }
         CHECK(last <= first * 2.0 + 100.0,
               "16 s / diffusion 80 preset does not grow the mix (%.0f -> %.0f)", first, last);
+        Reverb_Release(reverb);
     }
 
     /* 9b. game-like load: three max-diffusion zones plus a dozen 3D voices. */
     stop_all();
     {
         ReverbProps preset;
-        memset(&preset, 0, sizeof(preset));
-        preset.env_diffusion = 1000.0f;
-        preset.room = -350;
-        preset.decay_time = 16.0f;
-        preset.decay_hf_ratio = 0.35f;
-        preset.decay_lf_ratio = 1.0f;
-        preset.reflections = -1000;
-        preset.reflections_delay = 0.02f;
-        preset.reverb = 100;
-        preset.reverb_delay = 0.04f;
-        preset.modulation_time = 0.25f;
-        preset.hf_reference = 2854.0f;
-        preset.lf_reference = 250.0f;
-        preset.diffusion = 80.0f;
-        preset.density = 50.0f;
+        fill_preset(&preset, 16.0f);
 
+        void *reverbs[3] = {NULL, NULL, NULL};
+        int created = 0;
         for (int slot = 0; slot < 3; slot++) {
-            void *reverb = NULL;
-            System_CreateReverb(system_handle, &reverb);
-            Reverb_SetProperties(reverb, &preset);
+            System_CreateReverb(system_handle, &reverbs[slot]);
+            if (reverbs[slot] == NULL)
+                continue;
+            created++;
+            Reverb_SetProperties(reverbs[slot], &preset);
             V where = {(float)slot * 400.0f, 0.0f, 0.0f};
-            Reverb_Set3DAttributes(reverb, &where, 0.0f, 10000.0f);
+            Reverb_Set3DAttributes(reverbs[slot], &where, 0.0f, 10000.0f);
         }
+        CHECK(created == 3, "three reverb zones created (got %d)", created);
 
         for (int i = 0; i < 12; i++) {
             void *channel = NULL;
@@ -460,6 +462,9 @@ int main(int argc, char **argv) {
         }
         CHECK(last <= first * 2.0 + 100.0,
               "three zones + 12 voices stay bounded (%.0f -> %.0f)", first, last);
+        for (int slot = 0; slot < 3; slot++)
+            if (reverbs[slot] != NULL)
+                Reverb_Release(reverbs[slot]);
     }
 
     /* 9c. zone churn: reconfiguring reverbs while audio plays used to free delay
@@ -468,25 +473,12 @@ int main(int argc, char **argv) {
     {
         void *reverb = NULL;
         System_CreateReverb(system_handle, &reverb);
+        CHECK(reverb != NULL, "reverb slot available for the churn case");
         void *channel = NULL;
         play_stream(cave, 0.5f, 0.0f, &channel);
         for (int step = 0; step < 40; step++) {
             ReverbProps preset;
-            memset(&preset, 0, sizeof(preset));
-            preset.env_diffusion = 1000.0f;
-            preset.room = -350;
-            preset.decay_time = 1.0f + (float)(step % 16);
-            preset.decay_hf_ratio = 0.35f;
-            preset.decay_lf_ratio = 1.0f;
-            preset.reflections = -1000;
-            preset.reflections_delay = 0.02f;
-            preset.reverb = 100;
-            preset.reverb_delay = 0.04f;
-            preset.modulation_time = 0.25f;
-            preset.hf_reference = 2854.0f;
-            preset.lf_reference = 250.0f;
-            preset.diffusion = 80.0f;
-            preset.density = 50.0f;
+            fill_preset(&preset, 1.0f + (float)(step % 16));
             Reverb_SetProperties(reverb, &preset);
             V where = {(float)(step * 10), 0.0f, 0.0f};
             Reverb_Set3DAttributes(reverb, &where, 0.0f, 10000.0f);
@@ -495,6 +487,7 @@ int main(int argc, char **argv) {
         Stats stats = measure(getenv("SDL_DISKAUDIOFILE"));
         CHECK(stats.peak > 50.0 && stats.peak < 32767.0,
               "zone churn while playing stays clean (peak %.0f)", stats.peak);
+        Reverb_Release(reverb);
     }
 
     /* 9d. the reverb return has to be audible, not just stable. */

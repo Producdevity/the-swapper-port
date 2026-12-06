@@ -162,7 +162,7 @@ libraries.
 ### Requirements
 
 ```bash
-brew install mono sdl2_image sdl2_mixer   # SDL2 itself comes from sdl2 or sdl2-compat
+brew install mono sdl2_image   # SDL2 itself comes from sdl2 or sdl2-compat
 ```
 
 ### Build
@@ -244,13 +244,15 @@ parameters plus a hostile reverb preset failing to mute or destabilise the mix.
 
 ### Diagnostics (all off by default)
 
-A normal launch writes **no files**. Everything is opt-in:
+A normal launch writes **no logs**. The one thing it does write is the mono DLL
+map next to the game's assemblies (required to run), and that is only rewritten
+when its rendered content changes. Everything diagnostic is opt-in:
 
 | Variable | Effect |
 |---|---|
 | `SWAPPER_LOG=1` | captures launcher + game console output to `Contents/Resources/log.txt` |
 | `SWAPPER_TRACE_NATIVE=1` | implies `SWAPPER_LOG`, and makes the engine write `fmodex-diag.log` next to the game (`STATE` per second, plus `NAN_STAGE`, `REVERB_PROPS`, `VOICE_START`, `FEEDER_EOF` events) |
-| `SWAPPER_TRACE_NATIVE=verbose` | same, plus per-call tracing |
+| `SWAPPER_TRACE_NATIVE=<anything>` | same effect as `1` (the macOS engine has one trace level) |
 | `SWAPPER_AUDIO_BYPASS=1` | skips the master DSP chain and limiter (isolation only) |
 | `SWAPPER_GAMEDATA=…` | run against game files outside the bundle |
 | `SWAPPER_MONO=…` | pick a specific Mono binary |
@@ -272,4 +274,5 @@ output goes to `Contents/Resources/log.txt`.
 - Steam is unavailable on the Apple silicon path: the depot's `CSteamworks.bundle` is a 32-bit binary and the game's `Steamworks.NET` calls the FNA-style `CSteamworks` entry points, not `steam_api`. Steam init fails, is logged, and the game continues. No achievements or cloud saves, same as the Linux port.
 - The ASTC texture cache hook is Linux-only; macOS has no equivalent 1 GB VRAM constraint.
 - On an x86_64 host (Rosetta) the launcher prefers the depot's own `osx/` SDL2 and real FMOD slices, the closest match to the original Mac build.
-- Verified end to end on macOS 27.0.1 / M1 Pro with Mono 6.14.1 (arm64): the intro level loads and renders, audio goes through the FMOD shim over SDL2_mixer, and quit is clean.
+- Verified end to end on macOS 27.0.1 / M1 Pro with Mono 6.14.1 (arm64): the intro level loads and renders, audio is rendered by the macOS engine in
+  `src/fmodex_engine.c` (the SDL_mixer shim is Linux-only), and quit is clean.

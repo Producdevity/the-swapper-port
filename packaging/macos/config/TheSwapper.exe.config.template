@@ -6,9 +6,10 @@
 
   <!--
     Rendered by the launcher: every @TOKEN@ is replaced with an absolute path, and
-    any line that still carries a token when the launcher finishes is dropped, so
-    optional libraries (SDL2_image, SDL2_ttf, SDL2_mixer) simply do not get mapped
-    when they are not installed.
+    any line that still carries a token when the launcher finishes is dropped.
+    SDL2 and SDL2_image are required (the launcher refuses to start without
+    them); SDL2_mixer / SDL2_ttf are mapped only when the host happens to have
+    them, because the macOS engine does its own mixing.
   -->
   <dllmap os="osx" dll="SDL2.dll" target="@SDL2@"/>
   <dllmap os="osx" dll="SDL2_image.dll" target="@SDL2_IMAGE@"/>

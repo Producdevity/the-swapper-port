@@ -38,8 +38,6 @@ export PATH
 mkdir -p "$RES"
 if [ "$CAPTURE" = "1" ]; then
   : >"$LOG"
-else
-  rm -f "$LOG"
 fi
 
 # log() is for diagnostics; with no capture requested it is a no-op.
@@ -53,16 +51,35 @@ die() {
   log "ERROR: $*"
   printf 'The Swapper: %s\n' "$*" >&2
   if [ ! -t 1 ] && command -v osascript >/dev/null 2>&1; then
-    osascript -e "display alert \"The Swapper\" message \"$*
-See $LOG\" as critical" >/dev/null 2>&1
+    osascript -e 'on run argv' \
+      -e 'display alert "The Swapper" message (item 1 of argv) as critical' \
+      -e 'end run' -- "$*
+See $LOG" >/dev/null 2>&1
   fi
   exit 1
 }
 
-# find_lib <names...>; prints the first existing path.
+# arch_ok <file>: does this Mach-O contain a slice we can load?
+arch_ok() {
+  [ -f "$1" ] || return 1
+  local archs
+  archs="$(lipo -archs "$1" 2>/dev/null || true)"
+  [ -n "$archs" ] || return 1
+  case " $archs " in
+    *" $HOST_ARCH "*) return 0 ;;
+  esac
+  # Rosetta reports x86_64 but can load 32-bit-only slices of universal files
+  [ "$HOST_ARCH" = "x86_64" ] && case " $archs " in *" i386 "*) return 0 ;; esac
+  return 1
+}
+
+# find_lib <names...>; prints the first path that exists *and* matches the host.
 find_lib() {
   for CANDIDATE in "$@"; do
-    [ -f "$CANDIDATE" ] && printf '%s\n' "$CANDIDATE" && return 0
+    if arch_ok "$CANDIDATE"; then
+      printf '%s\n' "$CANDIDATE"
+      return 0
+    fi
   done
   return 1
 }
@@ -84,7 +101,8 @@ fi
 if [ "$HOST_ARCH" = "x86_64" ]; then
   SDL2="$(find_lib "$GAMEDATA/osx/libSDL2-2.0.0.dylib" "$LIBDIR/libSDL2-2.0.0.dylib" \
     "$BREW/lib/libSDL2-2.0.0.dylib" /usr/local/lib/libSDL2-2.0.0.dylib || true)"
-  SDL2_IMAGE="$(find_lib "$GAMEDATA/osx/libSDL2_image-2.0.0.dylib" || true)"
+  SDL2_IMAGE="$(find_lib "$GAMEDATA/osx/libSDL2_image-2.0.0.dylib" \
+    "$BREW/lib/libSDL2_image-2.0.0.dylib" /usr/local/lib/libSDL2_image-2.0.0.dylib || true)"
   FMODEX="$(find_lib "$GAMEDATA/osx/libfmodex.dylib" "$LIBDIR/libfmodex.dylib" || true)"
 else
   SDL2="$(find_lib "$BREW/lib/libSDL2-2.0.0.dylib" /usr/local/lib/libSDL2-2.0.0.dylib \
@@ -105,10 +123,6 @@ OPENAL="/System/Library/Frameworks/OpenAL.framework/Versions/A/OpenAL"
 if [ -z "$FMODEX" ]; then
   die "No FMOD provider found: expected $LIBDIR/libfmodex.dylib (run 'make macos') or the steam depot's osx/libfmodex.dylib."
 fi
-if [ -z "$SDL2_MIXER" ] && [ "$FMODEX" = "$LIBDIR/libfmodex.dylib" ]; then
-  log "warning: SDL2_mixer is missing, audio will stay silent (brew install sdl2_mixer)"
-fi
-
 # Render the mono DLL maps. Tokens left unresolved mean "optional, skip this line".
 #
 # Mono reads <assembly>.config next to each assembly, and on macOS an app-config
@@ -117,17 +131,33 @@ fi
 # names an assembly never imports are inert.
 TEMPLATE="$RES/config/TheSwapper.exe.config.template"
 [ -f "$TEMPLATE" ] || die "Missing $TEMPLATE."
-SED_ARGS=(-e "s|@LIBS@|$LIBDIR|g" -e "s|@OPENGL@|$OPENGL|g" -e "s|@OPENAL@|$OPENAL|g")
+# Replacement text, not a pattern: escape backslash, the & back-reference and
+# the delimiter, or a path containing them corrupts the DLL map.
+sed_escape() {
+  printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
+}
+
+SED_ARGS=(-e "s|@LIBS@|$(sed_escape "$LIBDIR")|g" -e "s|@OPENGL@|$(sed_escape "$OPENGL")|g" \
+  -e "s|@OPENAL@|$(sed_escape "$OPENAL")|g")
 for PAIR in "SDL2:$SDL2" "SDL2_IMAGE:$SDL2_IMAGE" "SDL2_MIXER:$SDL2_MIXER" \
   "SDL2_TTF:$SDL2_TTF" "FMODEX:$FMODEX"; do
   TOKEN="${PAIR%%:*}"
   VALUE="${PAIR#*:}"
-  [ -n "$VALUE" ] && SED_ARGS+=(-e "s|@$TOKEN@|$VALUE|g")
+  [ -n "$VALUE" ] && SED_ARGS+=(-e "s|@$TOKEN@|$(sed_escape "$VALUE")|g")
 done
 
+# Only touch the file when the rendered content actually changed, so a normal
+# launch writes nothing on disk.
 render_dllmap() {
-  sed "${SED_ARGS[@]}" "$TEMPLATE" | grep -v '@[A-Z_][A-Z_]*@' >"$1" ||
-    die "Could not write $1"
+  local out="$1" tmp
+  tmp="$(mktemp "${out}.XXXXXX")" || die "Could not create $out"
+  sed "${SED_ARGS[@]}" "$TEMPLATE" | grep -v '@[A-Z_][A-Z_]*@' >"$tmp" ||
+    die "Could not render $out"
+  if cmp -s "$tmp" "$out" 2>/dev/null; then
+    rm -f "$tmp"
+  else
+    mv "$tmp" "$out" || die "Could not write $out"
+  fi
 }
 
 for ASSEMBLY in TheSwapper.exe 'SDL2#.dll' SDL2.dll MiniTK.dll TrueEngine.dll \
