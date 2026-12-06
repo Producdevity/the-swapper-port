@@ -74,6 +74,33 @@ zip: package
 	find "$(RELEASE_DIR)" -name .DS_Store -delete
 	cd "$(RELEASE_DIR)" && zip -qr "../theswapper.zip" .
 
+# macOS (64-bit). The Steam macOS depot is a 32-bit Mach-O build that no current
+# macOS can execute, while TheSwapper.exe is a portable .NET assembly. These
+# compatibility libraries let a 64-bit Mono host run the depot's own game code.
+MACOS_CC ?= clang
+MACOS_ARCHS ?= arm64
+MACOS_DIR := $(BUILD_DIR)/macos
+MACOS_APP := $(MACOS_DIR)/The Swapper (macOS).app
+MACOS_RES := $(MACOS_APP)/Contents/Resources
+MACOS_LIB_DIR := $(MACOS_RES)/libs
+MACOS_CFLAGS ?= -O2
+MACOS_CFLAGS += -std=c11 -D_GNU_SOURCE -fPIC -Wall -Wextra -Werror -Wno-strict-prototypes
+MACOS_ARCH_FLAGS := $(addprefix -arch ,$(MACOS_ARCHS))
+
+macos:
+	rm -rf "$(MACOS_APP)"
+	mkdir -p "$(MACOS_APP)/Contents/MacOS" "$(MACOS_RES)/config" "$(MACOS_LIB_DIR)"
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libwindows_stub.dylib" src/windows_stub.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsteam_api.dylib" src/steam_stub.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsdkencryptedappticket.dylib" src/steam_stub.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libfmodex.dylib" src/fmodex_sdl_mixer.c
+	cp packaging/macos/Info.plist "$(MACOS_APP)/Contents/Info.plist"
+	cp packaging/macos/launcher.sh "$(MACOS_APP)/Contents/MacOS/TheSwapper"
+	cp packaging/macos/config/TheSwapper.exe.config.template "$(MACOS_RES)/config/"
+	chmod +x "$(MACOS_APP)/Contents/MacOS/TheSwapper"
+	@printf 'Built %s\n' "$(MACOS_APP)"
+	@printf 'Next: scripts/macos-sync-gamedata.sh, then open the app bundle.\n'
+
 docker-build:
 	docker build -t theswapper-port-build .
 	docker run --rm -v "$$PWD":/src theswapper-port-build make clean all
@@ -81,4 +108,4 @@ docker-build:
 clean:
 	rm -rf "$(BUILD_DIR)"
 
-.PHONY: all package zip docker-build clean
+.PHONY: all package zip macos docker-build clean

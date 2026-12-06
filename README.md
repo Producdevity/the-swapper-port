@@ -137,3 +137,70 @@ validates the game files, installs the Mono DLL map, builds the compressed
 texture cache, seeds a low-spec profile if no profile exists yet, and marks
 setup complete. The seeded profile disables the improved graphics settings to
 reduce memory use on 1 GB devices.
+
+## macOS (64-bit)
+
+The Steam macOS depot cannot run on any current Mac: it ships a 32-bit i386
+`TheSwapper.bin.osx`, and macOS dropped 32-bit execution with Catalina. Rosetta 2
+only translates x86_64, and no Steam branch (public, `beta2025`, `legacy`)
+carries a 64-bit Mac build, so there is nothing to verify or switch to.
+
+`TheSwapper.exe` however is a portable .NET Framework 4 assembly, so the macOS
+build reuses the same approach as the Linux port with a different host: run the
+depot's own game code under a 64-bit Mono and replace the Windows-only native
+libraries.
+
+| Windows library | macOS provider |
+|---|---|
+| `SDL2.dll`, `SDL2_image.dll` | Homebrew SDL2, or the depot's `osx/` slices under Rosetta |
+| `fmodex` | `libfmodex.dylib` shim over SDL2_mixer, or the depot's real FMOD slice under Rosetta |
+| `steam_api`, `sdkencryptedappticket` | `src/steam_stub.c` (reports Steam unavailable, no emulation) |
+| `kernel32`, `dwmapi` | `src/windows_stub.c` |
+| `opengl32.dll` | `OpenGL.framework`, through the rendered DLL map |
+| `openal32.dll`, `alut.dll` | `OpenAL.framework` |
+
+### Requirements
+
+```bash
+brew install mono sdl2_mixer   # SDL2 itself comes from sdl2 or sdl2-compat
+```
+
+### Build
+
+```bash
+make macos
+```
+
+This produces `build/macos/The Swapper (macOS).app` with the compatibility
+dylibs in `Contents/Resources/libs`. Only arm64 is built by default; for a
+universal bundle use `make macos MACOS_ARCHS="arm64 x86_64"`.
+
+### Game data
+
+The macOS depot's game files work as a source, since only its launcher is
+32-bit. The sync script finds the Steam install, or takes any folder that holds
+`TheSwapper.exe` (the Windows depot from `download_depot 231160 231161` works
+too), and clones the data into the app bundle:
+
+```bash
+scripts/macos-sync-gamedata.sh
+scripts/macos-sync-gamedata.sh --target ~/Games/Swapper "$HOME/Downloads/depot_231161"
+```
+
+### Run
+
+```bash
+open "build/macos/The Swapper (macOS).app"
+```
+
+Set `SWAPPER_GAMEDATA` to run against game files elsewhere, `SWAPPER_MONO` to
+pick a specific Mono, and `SWAPPER_TRACE_NATIVE=1` to log native calls. Launcher
+output goes to `Contents/Resources/log.txt`.
+
+### Notes
+
+- The ASTC texture cache hook is Linux-only; macOS has no equivalent 1 GB VRAM constraint.
+- Saves live in `~/.local/share/Facepalm Games/The Swapper 1000`, because that is where Mono maps the local application data folder.
+- Steam achievements and cloud saves are unavailable, exactly as in the Linux port; the Steam shim reports Steam as unavailable rather than emulating it.
+- On an x86_64 host (Rosetta) the launcher prefers the depot's own `osx/` SDL2 and real FMOD slices, the closest match to the original Mac build.
+- Validated on macOS 27.0.1 with Mono 6.14.1 (arm64) by a smoke test that exercises every DLL map, the FMOD shim and an SDL2/OpenGL context; a full game run needs licensed game data.

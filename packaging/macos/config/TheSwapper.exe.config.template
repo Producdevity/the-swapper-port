@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<configuration>
+  <startup>
+    <supportedRuntime version="v4.0" sku=".NETFramework,Version=v4.0"/>
+  </startup>
+
+  <!--
+    Rendered by the launcher: every @TOKEN@ is replaced with an absolute path, and
+    any line that still carries a token when the launcher finishes is dropped, so
+    optional libraries (SDL2_image, SDL2_ttf, SDL2_mixer) simply do not get mapped
+    when they are not installed.
+  -->
+  <dllmap os="osx" dll="SDL2.dll" target="@SDL2@"/>
+  <dllmap os="osx" dll="SDL2_image.dll" target="@SDL2_IMAGE@"/>
+  <dllmap os="osx" dll="SDL2_mixer.dll" target="@SDL2_MIXER@"/>
+  <dllmap os="osx" dll="SDL2_ttf.dll" target="@SDL2_TTF@"/>
+
+  <dllmap os="osx" dll="fmodex" target="@FMODEX@"/>
+  <dllmap os="osx" dll="fmodex.dll" target="@FMODEX@"/>
+  <dllmap os="osx" dll="steam_api" target="@LIBS@/libsteam_api.dylib"/>
+  <dllmap os="osx" dll="steam_api.dll" target="@LIBS@/libsteam_api.dylib"/>
+  <dllmap os="osx" dll="sdkencryptedappticket" target="@LIBS@/libsdkencryptedappticket.dylib"/>
+  <dllmap os="osx" dll="sdkencryptedappticket.dll" target="@LIBS@/libsdkencryptedappticket.dylib"/>
+
+  <dllmap os="osx" dll="kernel32" target="@LIBS@/libwindows_stub.dylib"/>
+  <dllmap os="osx" dll="kernel32.dll" target="@LIBS@/libwindows_stub.dylib"/>
+  <dllmap os="osx" dll="Kernel32" target="@LIBS@/libwindows_stub.dylib"/>
+  <dllmap os="osx" dll="Kernel32.dll" target="@LIBS@/libwindows_stub.dylib"/>
+  <dllmap os="osx" dll="dwmapi" target="@LIBS@/libwindows_stub.dylib"/>
+  <dllmap os="osx" dll="dwmapi.dll" target="@LIBS@/libwindows_stub.dylib"/>
+
+  <dllmap os="osx" dll="opengl32.dll" target="@OPENGL@"/>
+  <dllmap os="osx" dll="libGL.dylib" target="@OPENGL@"/>
+  <dllmap os="osx" dll="openal32.dll" target="@OPENAL@"/>
+  <dllmap os="osx" dll="alut.dll" target="@OPENAL@"/>
+</configuration>
