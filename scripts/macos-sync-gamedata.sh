@@ -110,6 +110,22 @@ copy_entry() {
   cp -cR "$SOURCE/$name" "$TARGET/$name" 2>/dev/null || cp -R "$SOURCE/$name" "$TARGET/$name"
 }
 
+# The Steam macOS depot ships the Mono 4.0 BCL the original 32-bit launcher used.
+# Those assemblies must not travel with the game: a 64-bit Mono would load the
+# 2014 mscorlib and abort during runtime init.
+is_runtime_owned() {
+  case "$1" in
+    mscorlib.dll | System.dll | System.*.dll | Mono.Posix.dll | Mono.Security.dll | config.xml | TheSwapper.bin.osx | mono) return 0 ;;
+  esac
+  return 1
+}
+
+for stale in mscorlib.dll System.dll "$TARGET"/System.*.dll Mono.Posix.dll Mono.Security.dll \
+  config.xml TheSwapper.bin.osx; do
+  [ -e "$stale" ] && rm -rf "$stale"
+done
+rm -rf "$TARGET/mono"
+
 echo "source: $SOURCE"
 echo "target: $TARGET"
 
@@ -122,7 +138,15 @@ copy_entry osx
 
 for dll in "$SOURCE"/*.dll; do
   [ -e "$dll" ] || continue
+  is_runtime_owned "$(basename "$dll")" && continue
   copy_entry "$(basename "$dll")"
+done
+
+# Per-assembly mono DLL maps. Mono reads <assembly>.config alongside the assembly,
+# and on macOS that is the only place a dllmap applies to a referenced assembly.
+for config in "$SOURCE"/*.dll.config "$SOURCE"/*.exe.config; do
+  [ -e "$config" ] || continue
+  copy_entry "$(basename "$config")"
 done
 
 [ -f "$TARGET/TheSwapper.exe" ] || {

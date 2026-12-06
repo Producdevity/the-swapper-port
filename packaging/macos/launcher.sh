@@ -86,6 +86,7 @@ OPENGL="/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL"
 OPENAL="/System/Library/Frameworks/OpenAL.framework/Versions/A/OpenAL"
 
 [ -n "$SDL2" ] || die "SDL2 was not found. Install it with: brew install sdl2 (or sdl2-compat)"
+[ -n "$SDL2_IMAGE" ] || die "SDL2_image was not found. Install it with: brew install sdl2_image"
 if [ -z "$FMODEX" ]; then
   die "No FMOD provider found: expected $LIBDIR/libfmodex.dylib (run 'make macos') or the steam depot's osx/libfmodex.dylib."
 fi
@@ -93,7 +94,12 @@ if [ -z "$SDL2_MIXER" ] && [ "$FMODEX" = "$LIBDIR/libfmodex.dylib" ]; then
   log "warning: SDL2_mixer is missing, audio will stay silent (brew install sdl2_mixer)"
 fi
 
-# Render the mono DLL map. Tokens left unresolved mean "optional, skip this line".
+# Render the mono DLL maps. Tokens left unresolved mean "optional, skip this line".
+#
+# Mono reads <assembly>.config next to each assembly, and on macOS an app-config
+# dllmap only applies to the entry assembly, so every assembly that P/Invokes a
+# Windows library needs its own copy. The template is a superset; entries for
+# names an assembly never imports are inert.
 TEMPLATE="$RES/config/TheSwapper.exe.config.template"
 [ -f "$TEMPLATE" ] || die "Missing $TEMPLATE."
 SED_ARGS=(-e "s|@LIBS@|$LIBDIR|g" -e "s|@OPENGL@|$OPENGL|g" -e "s|@OPENAL@|$OPENAL|g")
@@ -103,12 +109,23 @@ for PAIR in "SDL2:$SDL2" "SDL2_IMAGE:$SDL2_IMAGE" "SDL2_MIXER:$SDL2_MIXER" \
   VALUE="${PAIR#*:}"
   [ -n "$VALUE" ] && SED_ARGS+=(-e "s|@$TOKEN@|$VALUE|g")
 done
-sed "${SED_ARGS[@]}" "$TEMPLATE" | grep -v '@[A-Z_][A-Z_]*@' >"$GAMEDATA/TheSwapper.exe.config" ||
-  die "Could not write $GAMEDATA/TheSwapper.exe.config"
+
+render_dllmap() {
+  sed "${SED_ARGS[@]}" "$TEMPLATE" | grep -v '@[A-Z_][A-Z_]*@' >"$1" ||
+    die "Could not write $1"
+}
+
+for ASSEMBLY in TheSwapper.exe 'SDL2#.dll' SDL2.dll MiniTK.dll TrueEngine.dll \
+  OpenTK.dll OpenTK.Compatibility.dll Steamworks.NET.dll MonoGame.Framework.dll; do
+  [ -f "$GAMEDATA/$ASSEMBLY" ] && render_dllmap "$GAMEDATA/$ASSEMBLY.config"
+done
+[ -f "$GAMEDATA/TheSwapper.exe.config" ] || die "Could not render the mono DLL map."
 
 log "mono=$MONO_BIN arch=$HOST_ARCH sdl2=$SDL2 fmodex=$FMODEX"
 
-export MONO_PATH="$GAMEDATA"
+# No MONO_PATH: Mono already probes the assembly's own directory, and the Steam
+# depot keeps an obsolete Mono BCL next to the game that must not be picked up.
+unset MONO_PATH
 export MONO_MANAGED_WATCHER=1
 export MONO_DISABLE_SHARED_AREA=1
 # The shim dlopens these by absolute path; a bare soname is not resolvable on macOS.

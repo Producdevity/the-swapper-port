@@ -154,7 +154,7 @@ libraries.
 |---|---|
 | `SDL2.dll`, `SDL2_image.dll` | Homebrew SDL2, or the depot's `osx/` slices under Rosetta |
 | `fmodex` | `libfmodex.dylib` shim over SDL2_mixer, or the depot's real FMOD slice under Rosetta |
-| `steam_api`, `sdkencryptedappticket` | `src/steam_stub.c` (reports Steam unavailable, no emulation) |
+| `steam_api`, `sdkencryptedappticket` | `src/steam_stub.c` (reports Steam unavailable, no emulation); the FNA-style `CSteamworks` imports the game actually calls stay unfulfilled |
 | `kernel32`, `dwmapi` | `src/windows_stub.c` |
 | `opengl32.dll` | `OpenGL.framework`, through the rendered DLL map |
 | `openal32.dll`, `alut.dll` | `OpenAL.framework` |
@@ -162,7 +162,7 @@ libraries.
 ### Requirements
 
 ```bash
-brew install mono sdl2_mixer   # SDL2 itself comes from sdl2 or sdl2-compat
+brew install mono sdl2_image sdl2_mixer   # SDL2 itself comes from sdl2 or sdl2-compat
 ```
 
 ### Build
@@ -199,8 +199,10 @@ output goes to `Contents/Resources/log.txt`.
 
 ### Notes
 
+- Mono applies an app-config `<dllmap>` only to the entry assembly, so the launcher renders the same DLL map next to every assembly that P/Invokes a Windows library (`SDL2#.dll`, `MiniTK.dll`, `TrueEngine.dll`, ...). Without that, the first `SDL2.dll` lookup from `SDL2#.dll` fails with `DllNotFoundException`.
+- The sync step deliberately skips the depot's bundled Mono 4.0 BCL (`mscorlib.dll`, `System*.dll`, `Mono.Posix.dll`, `Mono.Security.dll`, `mono/`). Those 2014 assemblies abort a 64-bit Mono during runtime init, and `MONO_PATH` is left unset for the same reason.
+- Saves, profiles and the engine log live in `~/Library/Application Support/Facepalm Games/The Swapper 1000/` (`TrueEngineLog.txt` is the useful one when triaging).
+- Steam is unavailable on the Apple silicon path: the depot's `CSteamworks.bundle` is a 32-bit binary and the game's `Steamworks.NET` calls the FNA-style `CSteamworks` entry points, not `steam_api`. Steam init fails, is logged, and the game continues. No achievements or cloud saves, same as the Linux port.
 - The ASTC texture cache hook is Linux-only; macOS has no equivalent 1 GB VRAM constraint.
-- Saves live in `~/.local/share/Facepalm Games/The Swapper 1000`, because that is where Mono maps the local application data folder.
-- Steam achievements and cloud saves are unavailable, exactly as in the Linux port; the Steam shim reports Steam as unavailable rather than emulating it.
 - On an x86_64 host (Rosetta) the launcher prefers the depot's own `osx/` SDL2 and real FMOD slices, the closest match to the original Mac build.
-- Validated on macOS 27.0.1 with Mono 6.14.1 (arm64) by a smoke test that exercises every DLL map, the FMOD shim and an SDL2/OpenGL context; a full game run needs licensed game data.
+- Verified end to end on macOS 27.0.1 / M1 Pro with Mono 6.14.1 (arm64): the intro level loads and renders, audio goes through the FMOD shim over SDL2_mixer, and quit is clean.
