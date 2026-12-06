@@ -240,6 +240,7 @@ typedef struct {
 } Engine;
 
 static Engine engine;
+static float stage_dry_peak, stage_wet_peak[REVERB_SLOTS];
 static int trace_enabled;
 static int nan_reported; /* bounded stage-level NaN diagnostics */
 static FILE *trace_file;
@@ -277,7 +278,7 @@ static float sane_clamp(float value, float fallback, float lo, float hi) {
 /* FMOD Ex reverb presets arrive as a big struct of mixed ints and floats; a
  * single bad field turns the feedback network into a NaN generator. */
 static void reverb_sanitize(FmodReverbProperties *props) {
-    props->env_diffusion = sane_clamp(props->env_diffusion, 1.0f, 0.0f, 1.0f);
+    props->env_diffusion = sane_clamp(props->env_diffusion, 1000.0f, 0.0f, 1000.0f);
     props->room = (int32_t)sane_clamp((float)props->room, -1000.0f, -10000.0f, 0.0f);
     props->room_hf = (int32_t)sane_clamp((float)props->room_hf, -100.0f, -10000.0f, 0.0f);
     props->room_lf = (int32_t)sane_clamp((float)props->room_lf, 0.0f, -10000.0f, 0.0f);
@@ -289,11 +290,12 @@ static void reverb_sanitize(FmodReverbProperties *props) {
     props->reverb = (int32_t)sane_clamp((float)props->reverb, -1000.0f, -10000.0f, 2000.0f);
     props->reverb_delay = sane_clamp(props->reverb_delay, 0.04f, 0.0f, 0.3f);
     props->modulation_time = sane_clamp(props->modulation_time, 0.25f, 0.01f, 10.0f);
-    props->modulation_depth = sane_clamp(props->modulation_depth, 0.0f, 0.0f, 1.0f);
+    props->modulation_depth = sane_clamp(props->modulation_depth, 0.0f, 0.0f, 100.0f);
     props->hf_reference = sane_clamp(props->hf_reference, 5000.0f, 200.0f, 20000.0f);
     props->lf_reference = sane_clamp(props->lf_reference, 250.0f, 20.0f, 1000.0f);
-    props->diffusion = sane_clamp(props->diffusion, 1.0f, 0.0f, 1.0f);
-    props->density = sane_clamp(props->density, 1.0f, 0.0f, 1.0f);
+    /* FMOD Ex documents these as percentages (0..100), not 0..1. */
+    props->diffusion = sane_clamp(props->diffusion, 100.0f, 0.0f, 100.0f);
+    props->density = sane_clamp(props->density, 100.0f, 0.0f, 100.0f);
 }
 
 static uint32_t make_handle(void) {
@@ -616,32 +618,58 @@ static void reverb_process(Reverb *reverb, float in_l, float in_r, float *out_l,
         return;
 
     float decay = clampf(reverb->props.decay_time, 0.1f, 20.0f);
-    float hf_damp = clampf(reverb->props.decay_hf_ratio, 0.05f, 1.5f);
-    float damping = clampf(1.0f - hf_damp * 0.85f, 0.02f, 0.94f);
-    float diffusion = clampf(reverb->props.diffusion, 0.0f, 1.0f);
+    float hf_ratio = clampf(reverb->props.decay_hf_ratio, 0.05f, 2.0f);
+    float diffusion = clampf(reverb->props.diffusion / 100.0f, 0.0f, 1.0f);
+    float density = clampf(reverb->props.density / 100.0f, 0.0f, 1.0f);
+    float damping = clampf(1.0f - hf_ratio * 0.85f, 0.02f, 0.94f);
 
-    float out[4];
+    float delayed[4];
     for (int i = 0; i < 4; i++) {
-        int index = reverb->write[i];
-        float delayed = reverb->line[i][index];
-        /* decay coefficient for -60 dB over decay time */
-        float g = powf(10.0f, -3.0f * (float)reverb->length[i] / (decay * (float)DEVICE_RATE));
-        g = clampf(g, 0.0f, 0.995f);
-        reverb->damp[i] = delayed * (1.0f - damping) + reverb->damp[i] * damping;
-        float feedback = reverb->damp[i] * g;
-        float input = (i & 1) ? in_r : in_l;
-        input = input * 0.35f + (out[(i + 1) & 3] + out[(i + 3) & 3]) * diffusion * 0.5f;
-        reverb->line[i][index] = input + feedback;
-        reverb->write[i] = (index + 1) % reverb->length[i];
-        out[i] = delayed;
+        delayed[i] = reverb->line[i][reverb->write[i]];
+        reverb->damp[i] = delayed[i] * (1.0f - damping) + reverb->damp[i] * damping;
     }
 
-    *out_l = (out[0] + out[2]) * 0.5f;
-    *out_r = (out[1] + out[3]) * 0.5f;
-    if (!finitef(*out_l) || !finitef(*out_r)) {
+    /* Householder-style orthogonal mix (Hadamard / 2). Orthogonal mixing keeps the
+     * spectral radius at 1, so the loop gain is bounded by the per-line decay
+     * gain alone. The previous version summed neighbours at 0.5 each, which with
+     * a 16 s decay pushed the loop gain above 1 and made the reverb run away. */
+    float m0 = 0.5f * (reverb->damp[0] + reverb->damp[1] + reverb->damp[2] + reverb->damp[3]);
+    float m1 = 0.5f * (reverb->damp[0] - reverb->damp[1] + reverb->damp[2] - reverb->damp[3]);
+    float m2 = 0.5f * (reverb->damp[0] + reverb->damp[1] - reverb->damp[2] - reverb->damp[3]);
+    float m3 = 0.5f * (reverb->damp[0] - reverb->damp[1] - reverb->damp[2] + reverb->damp[3]);
+    float mixed[4] = {m0, m1, m2, m3};
+
+    float injection = 0.3f + 0.7f * diffusion;
+    float gain_scale = 0.98f; /* margin: the loop must decay even at maximum decay time */
+    float input[4] = {in_l * 0.5f, in_r * 0.5f, in_l * 0.5f, in_r * 0.5f};
+    for (int i = 0; i < 4; i++) {
+        float g = powf(10.0f, -3.0f * (float)reverb->length[i] / (decay * (float)DEVICE_RATE));
+        g = clampf(g, 0.0f, 0.985f) * gain_scale;
+        /* saturating the feedback path makes residual instability impossible */
+        float written = tanhf(input[i] * injection + g * mixed[i]);
+        reverb->line[i][reverb->write[i]] = written;
+        reverb->write[i] = (reverb->write[i] + 1) % reverb->length[i];
+    }
+
+    float wet_gain = 0.45f + 0.55f * density;
+    float l = (delayed[0] + delayed[2]) * 0.5f * wet_gain;
+    float r = (delayed[1] + delayed[3]) * 0.5f * wet_gain;
+
+    /* Watchdog: a preset must never be able to drive the master. */
+    float magnitude = fmaxf(fabsf(l), fabsf(r));
+    if (!finitef(l) || !finitef(r)) {
         reverb_reset(reverb);
         *out_l = *out_r = 0.0f;
+        return;
     }
+    if (magnitude > 4.0f) {
+        float scale = 4.0f / magnitude;
+        l *= scale;
+        r *= scale;
+    }
+
+    *out_l = l;
+    *out_r = r;
 }
 
 /* ------------------------------------------------------------------- DSP */
@@ -1066,8 +1094,8 @@ static void voice_mix(Voice *voice, Engine *e, float *out_l, float *out_r) {
         float level = voice->send[slot];
         if (reverb->magic == REVERB_MAGIC && reverb->configured && reverb->room_ready) {
             if (reverb->ambient) {
-                if (level < 0.18f)
-                    level = 0.18f;
+                if (level < 0.30f)
+                    level = 0.30f;
             } else {
                 float dx = voice->px - reverb->px;
                 float dy = voice->py - reverb->py;
@@ -1079,7 +1107,7 @@ static void voice_mix(Voice *voice, Engine *e, float *out_l, float *out_r) {
                 else if (distance < reverb->max_distance)
                     zone = (reverb->max_distance - distance) /
                            (reverb->max_distance - reverb->min_distance);
-                zone *= 0.6f;
+                zone *= 1.0f;
                 if (zone > level)
                     level = zone;
             }
@@ -1254,6 +1282,15 @@ static void mixer_callback(void *userdata, uint8_t *stream, int len) {
         voice_mix(voice, e, e->mix_l, e->mix_r);
     }
 
+    stage_dry_peak = 0.0f;
+    for (int n = 0; n < frames; n++) {
+        float al = fabsf(e->mix_l[n]), ar = fabsf(e->mix_r[n]);
+        if (al > stage_dry_peak) stage_dry_peak = al;
+        if (ar > stage_dry_peak) stage_dry_peak = ar;
+    }
+    for (int slot = 0; slot < REVERB_SLOTS; slot++)
+        stage_wet_peak[slot] = 0.0f;
+
     for (int slot = 0; slot < REVERB_SLOTS; slot++) {
         Reverb *reverb = &e->reverbs[slot];
         if (!reverb->active || !reverb->room_ready || e->send_l[slot] == NULL)
@@ -1271,6 +1308,9 @@ static void mixer_callback(void *userdata, uint8_t *stream, int len) {
                 nan_reported++;
                 wet_l = wet_r = 0.0f;
             }
+            float wl = fabsf(wet_l), wr = fabsf(wet_r);
+            if (wl > stage_wet_peak[slot]) stage_wet_peak[slot] = wl;
+            if (wr > stage_wet_peak[slot]) stage_wet_peak[slot] = wr;
             e->mix_l[n] += wet_l;
             e->mix_r[n] += wet_r;
         }
@@ -1350,17 +1390,72 @@ static void mixer_callback(void *userdata, uint8_t *stream, int len) {
                 if (g <= 0.0001f)
                     zero_gain++;
             }
-            char detail[256];
+            char detail[768];;
             float rms = 0.0f;
-            for (int n = 0; n < frames; n++)
+            float pre_peak = 0.0f;
+            for (int n = 0; n < frames; n++) {
                 rms += e->mix_l[n] * e->mix_l[n] + e->mix_r[n] * e->mix_r[n];
+                float al = fabsf(e->mix_l[n]), ar = fabsf(e->mix_r[n]);
+                if (al > pre_peak) pre_peak = al;
+                if (ar > pre_peak) pre_peak = ar;
+            }
             rms = sqrtf(rms / (float)(frames > 0 ? frames * 2 : 1));
+
+            int looping = 0, deep_chain = 0, max_chain = 0;
+            float wet_mean = 0.0f;
+            for (int i = 0; i < MAX_VOICES; i++) {
+                Voice *v = &e->voices[i];
+                if (!v->active)
+                    continue;
+                if (v->loop_remaining != 0)
+                    looping++;
+                int depth = 0;
+                for (Group *g = v->group; g != NULL; g = g->parent)
+                    depth++;
+                if (depth > max_chain)
+                    max_chain = depth;
+                if (depth > 1)
+                    deep_chain++;
+                wet_mean += v->send[0] + v->send[1] + v->send[2];
+            }
+            if (active > 0)
+                wet_mean /= (float)active;
+            float max_send = 0.0f;
+            for (int i = 0; i < MAX_VOICES; i++) {
+                Voice *v = &e->voices[i];
+                if (!v->active)
+                    continue;
+                for (int slot = 0; slot < REVERB_SLOTS; slot++)
+                    if (v->send[slot] > max_send)
+                        max_send = v->send[slot];
+            }
+            int active_reverbs = 0;
+            for (int slot = 0; slot < REVERB_SLOTS; slot++)
+                if (e->reverbs[slot].active && e->reverbs[slot].room_ready)
+                    active_reverbs++;
             snprintf(detail, sizeof(detail),
                      "active=%d paused=%d muted=%d zerogain=%d gainsum=%.3f master_vol=%.3f "
-                     "master_paused=%d master_ovr_paused=%d peak=%.0f underruns=%lu mixrms=%.5f",
+                     "master_paused=%d master_ovr_paused=%d peak=%.0f underruns=%lu mixrms=%.5f "
+                     "prepeak=%.3f groups=%d dsps=%d master_dsps=%d chain_max=%d looping=%d "
+                     "deep_chain=%d reverbs=%d wet=%.3f dry=%.3f wet0=%.3f wet1=%.3f wet2=%.3f "
+                     "sendmax=%.3f",
                      active, paused, muted, zero_gain, gain_sum, e->master->volume,
-                     e->master->paused, e->master->paused_override, peak, underruns, rms);
+                     e->master->paused, e->master->paused_override, peak, underruns, rms, pre_peak,
+                     e->group_count, e->dsp_count, e->master->dsp_count, max_chain, looping,
+                     deep_chain, active_reverbs, wet_mean, stage_dry_peak, stage_wet_peak[0],
+                     stage_wet_peak[1], stage_wet_peak[2], (float)max_send);
             trace_note("STATE", detail);
+            if (e->group_count > 8 && blocks % 200 == 0) {
+                for (int g = 0; g < e->group_count; g++) {
+                    Group *group = e->groups[g];
+                    char gd[256];
+                    snprintf(gd, sizeof(gd), "name=%.24s vol=%.3f pitch=%.3f paused=%d mute=%d "
+                                             "dsp=%d parent=%s",
+                             group->name, group->volume, group->pitch, group->paused, group->mute,
+                             group->dsp_count, group->parent ? "yes" : "no");
+                    trace_note("GROUP", gd);
+                }
+            }
             /* detail for the two loudest voices: are samples arriving, and at what gain? */
             for (int pass = 0; pass < 2; pass++) {
                 Voice *best = NULL;
@@ -2417,8 +2512,10 @@ API_EXPORT FMOD_RESULT FMOD_ChannelGroup_AddDSP(void *group_handle, int32_t inde
     Dsp *dsp = as_dsp(dsp_handle);
     if (group == NULL || dsp == NULL)
         return FMOD_ERR_INVALID_HANDLE;
+    lock_audio();
     if (group->dsp_count < MAX_DSP)
         group->dsp[group->dsp_count++] = dsp;
+    unlock_audio();
     return FMOD_OK;
 }
 
@@ -2644,8 +2741,10 @@ API_EXPORT FMOD_RESULT FMOD_System_AddDSP(void *system, void *dsp_handle, void *
     Dsp *dsp = as_dsp(dsp_handle);
     if (dsp == NULL)
         return FMOD_ERR_INVALID_HANDLE;
+    lock_audio();
     if (engine.master->dsp_count < MAX_DSP)
         engine.master->dsp[engine.master->dsp_count++] = dsp;
+    unlock_audio();
     if (trace_enabled) {
         char detail[64];
         snprintf(detail, sizeof(detail), "kind=%d on=master", (int)dsp->kind);
@@ -2700,6 +2799,8 @@ API_EXPORT FMOD_RESULT FMOD_DSP_Remove(void *dsp_handle) {
     Dsp *dsp = as_dsp(dsp_handle);
     if (dsp == NULL)
         return FMOD_ERR_INVALID_HANDLE;
+    /* The callback walks these arrays, so detach under the device lock before free. */
+    lock_audio();
     for (int i = 0; i < engine.dsp_count; i++) {
         if (engine.dsps[i] == dsp) {
             engine.dsps[i] = engine.dsps[engine.dsp_count - 1];
@@ -2718,6 +2819,7 @@ API_EXPORT FMOD_RESULT FMOD_DSP_Remove(void *dsp_handle) {
         }
     }
     dsp->magic = 0;
+    unlock_audio();
     free(dsp);
     return FMOD_OK;
 }
@@ -2747,25 +2849,34 @@ API_EXPORT FMOD_RESULT FMOD_System_CreateReverb(void *system, void **reverb) {
     return target != NULL ? FMOD_OK : FMOD_ERR_INVALID_PARAM;
 }
 
+static void reverb_apply_properties(Reverb *reverb, const FmodReverbProperties *props) {
+    reverb->props = *props;
+    reverb_sanitize(&reverb->props);
+    reverb->configured = 1;
+    reverb->active = 1; /* FMOD Ex zones are live once configured; the game never calls SetActive */
+    reverb_build(reverb);
+    reverb_reset(reverb);
+    if (trace_enabled) {
+        char d[256];
+        snprintf(d, sizeof(d), "decay=%.3f hf_ratio=%.3f diffusion=%.1f density=%.1f room=%d "
+                               "reverb=%d hf_ref=%.0f",
+                 reverb->props.decay_time, reverb->props.decay_hf_ratio, reverb->props.diffusion,
+                 reverb->props.density, reverb->props.room, reverb->props.reverb,
+                 reverb->props.hf_reference);
+        trace_note("REVERB_PROPS", d);
+    }
+}
+
 API_EXPORT FMOD_RESULT FMOD_Reverb_SetProperties(void *reverb_handle,
                                                   const FmodReverbProperties *props) {
     Reverb *reverb = (Reverb *)(uintptr_t)reverb_handle;
     if (reverb == NULL || reverb->magic != REVERB_MAGIC || props == NULL)
         return FMOD_ERR_INVALID_HANDLE;
-    reverb->props = *props;
-    reverb_sanitize(&reverb->props);
-    reverb->configured = 1;
-    reverb->active = 1; /* FMOD Ex zones apply once configured; the game never calls SetActive */
-    if (trace_enabled) {
-        char d[256];
-        snprintf(d, sizeof(d), "decay=%.3f hf_ratio=%.3f diffusion=%.3f density=%.3f room=%d "
-                               "reverb=%d hf_ref=%.0f",
-                 props->decay_time, props->decay_hf_ratio, props->diffusion, props->density,
-                 props->room, props->reverb, props->hf_reference);
-        trace_note("REVERB_PROPS", d);
-    }
-    reverb_build(reverb);
-    reverb_reset(reverb);
+    /* The delay lines are reallocated here and read by the audio callback, so the
+     * device must be locked or the callback can read freed memory mid-frame. */
+    lock_audio();
+    reverb_apply_properties(reverb, props);
+    unlock_audio();
     return FMOD_OK;
 }
 
@@ -2797,7 +2908,9 @@ API_EXPORT FMOD_RESULT FMOD_Reverb_SetActive(void *reverb_handle, int32_t active
     Reverb *reverb = (Reverb *)(uintptr_t)reverb_handle;
     if (reverb == NULL || reverb->magic != REVERB_MAGIC)
         return FMOD_ERR_INVALID_HANDLE;
+    lock_audio();
     reverb->active = active;
+    unlock_audio();
     return FMOD_OK;
 }
 
@@ -2805,6 +2918,7 @@ API_EXPORT FMOD_RESULT FMOD_Reverb_Release(void *reverb_handle) {
     Reverb *reverb = (Reverb *)(uintptr_t)reverb_handle;
     if (reverb == NULL || reverb->magic != REVERB_MAGIC)
         return FMOD_ERR_INVALID_HANDLE;
+    lock_audio();
     reverb->active = 0;
     for (int i = 0; i < 4; i++) {
         free(reverb->line[i]);
@@ -2813,6 +2927,7 @@ API_EXPORT FMOD_RESULT FMOD_Reverb_Release(void *reverb_handle) {
     }
     reverb->magic = 0;
     reverb->room_ready = 0;
+    unlock_audio();
     return FMOD_OK;
 }
 
@@ -2822,13 +2937,14 @@ API_EXPORT FMOD_RESULT FMOD_System_SetReverbProperties(void *system,
     if (props == NULL)
         return FMOD_ERR_INVALID_PARAM;
     Reverb *reverb = &engine.reverbs[0];
+    lock_audio();
     if (reverb->magic != REVERB_MAGIC) {
         memset(reverb, 0, sizeof(*reverb));
         reverb->magic = REVERB_MAGIC;
     }
-    reverb->props = *props;
-    reverb_build(reverb);
-    reverb_reset(reverb);
+    reverb->ambient = 1;
+    reverb_apply_properties(reverb, props);
+    unlock_audio();
     return FMOD_OK;
 }
 

@@ -123,11 +123,12 @@ MACOS_SELFTEST_DIR := $(BUILD_DIR)/selftest
 macos-selftest: macos-lib
 	@mkdir -p "$(MACOS_SELFTEST_DIR)" && rm -f "$(MACOS_SELFTEST_DIR)"/*.raw
 	$(MACOS_CC) -O1 -Wall -o "$(MACOS_SELFTEST_DIR)/audio_selftest" tests/audio_selftest.c
-	SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$(MACOS_SELFTEST_DIR)/audio.raw" \
-	  SDL_VIDEODRIVER=dummy SWAPPER_SDL2_LIB=$${SWAPPER_SDL2_LIB:-/opt/homebrew/lib/libSDL2-2.0.0.dylib} \
-	  "$(MACOS_SELFTEST_DIR)/audio_selftest" \
-	  "$(MACOS_LIB_DIR)/libfmodex.dylib" \
-	  "$(MACOS_RES)/gamedata/data/audio"
+	cd "$(MACOS_SELFTEST_DIR)" && rm -f fmodex-diag.log && \
+	  SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="audio.raw" SDL_VIDEODRIVER=dummy \
+	  SWAPPER_TRACE_NATIVE=1 \
+	  SWAPPER_SDL2_LIB=$${SWAPPER_SDL2_LIB:-/opt/homebrew/lib/libSDL2-2.0.0.dylib} \
+	  ./audio_selftest "$(CURDIR)/$(MACOS_LIB_DIR)/libfmodex.dylib" \
+	  "$(CURDIR)/$(MACOS_RES)/gamedata/data/audio"
 
 docker-build:
 	docker build -t theswapper-port-build .

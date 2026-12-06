@@ -205,7 +205,11 @@ loses most of the mix, so the macOS build ships its own engine,
 - channel groups as real buses (volume / pitch / pause / mute / overrides),
 - loop points and loop counts, end callbacks dispatched from `System_Update`,
 - reverb: 3D zones plus the ambient reverb, rendered with a feedback delay
-  network built from the preset's decay/damping/diffusion,
+  network built from the preset's decay/damping/diffusion. The presets express
+  diffusion/density in **percent** and env-diffusion per-mille, the feedback
+  matrix is orthogonal (Hadamard/2) so the loop gain can never exceed the decay
+  gain, the feedback path saturates, and reconfiguration takes the audio lock
+  because the delay lines are reallocated,
 - master DSP chain (lowpass / compressor / normalize) with per-channel state,
 - non-finite hardening: a single NaN used to silence the whole mix, so every
   entry point is sanitised and the mixer drops poisoned contributions.
