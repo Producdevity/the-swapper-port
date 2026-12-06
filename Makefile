@@ -84,8 +84,22 @@ MACOS_APP := $(MACOS_DIR)/The Swapper (macOS).app
 MACOS_RES := $(MACOS_APP)/Contents/Resources
 MACOS_LIB_DIR := $(MACOS_RES)/libs
 MACOS_CFLAGS ?= -O2
-MACOS_CFLAGS += -std=c11 -D_GNU_SOURCE -fPIC -Wall -Wextra -Werror -Wno-strict-prototypes
+MACOS_CFLAGS += -std=c11 -D_GNU_SOURCE -fPIC -Wall -Wextra -Werror -Wno-strict-prototypes \
+	-Wno-unused-parameter
 MACOS_ARCH_FLAGS := $(addprefix -arch ,$(MACOS_ARCHS))
+
+# Inner loop: rebuild only the compatibility libraries inside the already
+# assembled bundle, so game data (and the tester's install) survives.
+macos-lib:
+	@test -d "$(MACOS_LIB_DIR)" || { echo "no bundle at $(MACOS_APP); run 'make macos' first"; exit 1; }
+	$(MACOS_CC) -O2 -std=c11 -fPIC -w $(MACOS_ARCH_FLAGS) -c -o "$(MACOS_DIR)/stb_vorbis.o" src/stb_vorbis.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -c -o "$(MACOS_DIR)/fmodex_engine.o" src/fmodex_engine.c
+	$(MACOS_CC) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libfmodex.dylib" \
+	  "$(MACOS_DIR)/fmodex_engine.o" "$(MACOS_DIR)/stb_vorbis.o" -lpthread
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libwindows_stub.dylib" src/windows_stub.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsteam_api.dylib" src/steam_stub.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsdkencryptedappticket.dylib" src/steam_stub.c
+	@echo "rebuilt $(MACOS_LIB_DIR)"
 
 macos:
 	rm -rf "$(MACOS_APP)"
@@ -93,13 +107,27 @@ macos:
 	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libwindows_stub.dylib" src/windows_stub.c
 	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsteam_api.dylib" src/steam_stub.c
 	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsdkencryptedappticket.dylib" src/steam_stub.c
-	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libfmodex.dylib" src/fmodex_sdl_mixer.c
+	$(MACOS_CC) -O2 -std=c11 -fPIC -w $(MACOS_ARCH_FLAGS) -c -o "$(MACOS_DIR)/stb_vorbis.o" src/stb_vorbis.c
+	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -c -o "$(MACOS_DIR)/fmodex_engine.o" src/fmodex_engine.c
+	$(MACOS_CC) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libfmodex.dylib" "$(MACOS_DIR)/fmodex_engine.o" "$(MACOS_DIR)/stb_vorbis.o" -lpthread
 	cp packaging/macos/Info.plist "$(MACOS_APP)/Contents/Info.plist"
 	cp packaging/macos/launcher.sh "$(MACOS_APP)/Contents/MacOS/TheSwapper"
 	cp packaging/macos/config/TheSwapper.exe.config.template "$(MACOS_RES)/config/"
 	chmod +x "$(MACOS_APP)/Contents/MacOS/TheSwapper"
 	@printf 'Built %s\n' "$(MACOS_APP)"
 	@printf 'Next: scripts/macos-sync-gamedata.sh, then open the app bundle.\n'
+
+# Renders through SDL's disk driver and asserts on the result: no ears needed.
+MACOS_SELFTEST_DIR := $(BUILD_DIR)/selftest
+
+macos-selftest: macos-lib
+	@mkdir -p "$(MACOS_SELFTEST_DIR)" && rm -f "$(MACOS_SELFTEST_DIR)"/*.raw
+	$(MACOS_CC) -O1 -Wall -o "$(MACOS_SELFTEST_DIR)/audio_selftest" tests/audio_selftest.c
+	SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$(MACOS_SELFTEST_DIR)/audio.raw" \
+	  SDL_VIDEODRIVER=dummy SWAPPER_SDL2_LIB=$${SWAPPER_SDL2_LIB:-/opt/homebrew/lib/libSDL2-2.0.0.dylib} \
+	  "$(MACOS_SELFTEST_DIR)/audio_selftest" \
+	  "$(MACOS_LIB_DIR)/libfmodex.dylib" \
+	  "$(MACOS_RES)/gamedata/data/audio"
 
 docker-build:
 	docker build -t theswapper-port-build .
@@ -108,4 +136,4 @@ docker-build:
 clean:
 	rm -rf "$(BUILD_DIR)"
 
-.PHONY: all package zip macos docker-build clean
+.PHONY: all package zip macos macos-lib macos-selftest docker-build clean

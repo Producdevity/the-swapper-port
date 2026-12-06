@@ -153,7 +153,7 @@ libraries.
 | Windows library | macOS provider |
 |---|---|
 | `SDL2.dll`, `SDL2_image.dll` | Homebrew SDL2, or the depot's `osx/` slices under Rosetta |
-| `fmodex` | `libfmodex.dylib` shim over SDL2_mixer, or the depot's real FMOD slice under Rosetta |
+| `fmodex` | a real FMOD Ex–compatible engine (`src/fmodex_engine.c`), or the depot's original FMOD slice when Mono runs under Rosetta |
 | `steam_api`, `sdkencryptedappticket` | `src/steam_stub.c` (reports Steam unavailable, no emulation); the FNA-style `CSteamworks` imports the game actually calls stay unfulfilled |
 | `kernel32`, `dwmapi` | `src/windows_stub.c` |
 | `opengl32.dll` | `OpenGL.framework`, through the rendered DLL map |
@@ -187,11 +187,60 @@ scripts/macos-sync-gamedata.sh
 scripts/macos-sync-gamedata.sh --target ~/Games/Swapper "$HOME/Downloads/depot_231161"
 ```
 
+### Audio
+
+The Windows build drives FMOD Ex 4.44 hard — roughly 490,000 native calls in 30
+seconds, dominated by 3D attributes, frequency, channel-group volumes and DSP
+parameters. Translating that to SDL_mixer (one music slot, no buses, no pitch)
+loses most of the mix, so the macOS build ships its own engine,
+`src/fmodex_engine.c` (plus vendored `stb_vorbis`):
+
+- per-voice streaming decoders and in-memory WAV, N simultaneous voices,
+- seamless looping handled by a feeder thread (single-producer/single-consumer
+  ring, so the audio callback never waits on file I/O),
+- FMOD pitch semantics (`channel frequency / sound default frequency`),
+- 3D: equal-power panning from listener space and doppler from relative
+  velocity. Distance attenuation is *not* applied here because the game computes
+  it itself in `AudioSettings.GetAttenuatedVolume`,
+- channel groups as real buses (volume / pitch / pause / mute / overrides),
+- loop points and loop counts, end callbacks dispatched from `System_Update`,
+- reverb: 3D zones plus the ambient reverb, rendered with a feedback delay
+  network built from the preset's decay/damping/diffusion,
+- master DSP chain (lowpass / compressor / normalize) with per-channel state,
+- non-finite hardening: a single NaN used to silence the whole mix, so every
+  entry point is sanitised and the mixer drops poisoned contributions.
+
+The Linux port still uses the SDL_mixer shim (`src/fmodex_sdl_mixer.c`); moving
+it onto the new engine is a separate change that needs testing on the handhelds.
+
 ### Run
 
 ```bash
 open "build/macos/The Swapper (macOS).app"
 ```
+
+Rebuilding just the compatibility libraries inside an assembled bundle (keeps
+`gamedata` and any handed-over install intact):
+
+```bash
+make macos-lib
+```
+
+### Testing audio without ears
+
+```bash
+make macos-selftest
+```
+
+Renders through SDL's disk driver and asserts on measurements: three layers
+summing rather than replacing each other, `pan -1` silencing the right channel,
+group volumes/pause acting as real buses, half frequency doubling playback time,
+loop counts surviving their source length, end callbacks firing, and NaN
+parameters plus a hostile reverb preset failing to mute or destabilise the mix.
+
+Diagnostics: `SWAPPER_TRACE_NATIVE=1` writes `fmodex-diag.log` next to the game
+(`STATE` per second, plus `NAN_STAGE` / `REVERB_PROPS` / `VOICE_START` events);
+`SWAPPER_AUDIO_BYPASS=1` skips the master DSP and limiter.
 
 Set `SWAPPER_GAMEDATA` to run against game files elsewhere, `SWAPPER_MONO` to
 pick a specific Mono, and `SWAPPER_TRACE_NATIVE=1` to log native calls. Launcher
