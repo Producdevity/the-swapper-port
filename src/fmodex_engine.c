@@ -1283,13 +1283,15 @@ static void mixer_callback(void *userdata, uint8_t *stream, int len) {
     }
 
     stage_dry_peak = 0.0f;
-    for (int n = 0; n < frames; n++) {
-        float al = fabsf(e->mix_l[n]), ar = fabsf(e->mix_r[n]);
-        if (al > stage_dry_peak) stage_dry_peak = al;
-        if (ar > stage_dry_peak) stage_dry_peak = ar;
-    }
     for (int slot = 0; slot < REVERB_SLOTS; slot++)
         stage_wet_peak[slot] = 0.0f;
+    if (trace_enabled) {
+        for (int n = 0; n < frames; n++) {
+            float al = fabsf(e->mix_l[n]), ar = fabsf(e->mix_r[n]);
+            if (al > stage_dry_peak) stage_dry_peak = al;
+            if (ar > stage_dry_peak) stage_dry_peak = ar;
+        }
+    }
 
     for (int slot = 0; slot < REVERB_SLOTS; slot++) {
         Reverb *reverb = &e->reverbs[slot];
@@ -1308,9 +1310,11 @@ static void mixer_callback(void *userdata, uint8_t *stream, int len) {
                 nan_reported++;
                 wet_l = wet_r = 0.0f;
             }
-            float wl = fabsf(wet_l), wr = fabsf(wet_r);
-            if (wl > stage_wet_peak[slot]) stage_wet_peak[slot] = wl;
-            if (wr > stage_wet_peak[slot]) stage_wet_peak[slot] = wr;
+            if (trace_enabled) {
+                float wl = fabsf(wet_l), wr = fabsf(wet_r);
+                if (wl > stage_wet_peak[slot]) stage_wet_peak[slot] = wl;
+                if (wr > stage_wet_peak[slot]) stage_wet_peak[slot] = wr;
+            }
             e->mix_l[n] += wet_l;
             e->mix_r[n] += wet_r;
         }

@@ -23,18 +23,33 @@ GAMEDATA="${SWAPPER_GAMEDATA:-$RES/gamedata}"
 LOG="$RES/log.txt"
 BREW="${HOMEBREW_PREFIX:-/opt/homebrew}"
 
+# Nothing is written to disk unless asked for: SWAPPER_LOG=1 captures the
+# launcher/game console output, SWAPPER_TRACE_NATIVE=1 additionally enables the
+# engine's fmodex-diag.log. Both are off by default so a normal run is silent.
+case "${SWAPPER_LOG:-}${SWAPPER_TRACE_NATIVE:-0}" in
+  *1* | *verbose*) CAPTURE=1 ;;
+  *) CAPTURE=0 ;;
+esac
+
 # Finder gives us a minimal PATH.
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
 
 mkdir -p "$RES"
-: >"$LOG"
+if [ "$CAPTURE" = "1" ]; then
+  : >"$LOG"
+else
+  rm -f "$LOG"
+fi
 
+# log() is for diagnostics; with no capture requested it is a no-op.
 log() {
+  [ "$CAPTURE" = "1" ] || return 0
   printf '%s\n' "$*" >>"$LOG"
 }
 
 die() {
+  CAPTURE=1
   log "ERROR: $*"
   printf 'The Swapper: %s\n' "$*" >&2
   if [ ! -t 1 ] && command -v osascript >/dev/null 2>&1; then
@@ -136,7 +151,11 @@ export SWAPPER_TRACE_NATIVE="${SWAPPER_TRACE_NATIVE:-0}"
 
 cd "$GAMEDATA" || die "Could not enter $GAMEDATA"
 
-"$MONO_BIN" TheSwapper.exe "$@" >>"$LOG" 2>&1
+if [ "$CAPTURE" = "1" ]; then
+  "$MONO_BIN" TheSwapper.exe "$@" >>"$LOG" 2>&1
+else
+  "$MONO_BIN" TheSwapper.exe "$@" >/dev/null 2>&1
+fi
 STATUS=$?
 
 if [ "$STATUS" -ne 0 ]; then

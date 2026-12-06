@@ -242,9 +242,23 @@ group volumes/pause acting as real buses, half frequency doubling playback time,
 loop counts surviving their source length, end callbacks firing, and NaN
 parameters plus a hostile reverb preset failing to mute or destabilise the mix.
 
-Diagnostics: `SWAPPER_TRACE_NATIVE=1` writes `fmodex-diag.log` next to the game
-(`STATE` per second, plus `NAN_STAGE` / `REVERB_PROPS` / `VOICE_START` events);
-`SWAPPER_AUDIO_BYPASS=1` skips the master DSP and limiter.
+### Diagnostics (all off by default)
+
+A normal launch writes **no files**. Everything is opt-in:
+
+| Variable | Effect |
+|---|---|
+| `SWAPPER_LOG=1` | captures launcher + game console output to `Contents/Resources/log.txt` |
+| `SWAPPER_TRACE_NATIVE=1` | implies `SWAPPER_LOG`, and makes the engine write `fmodex-diag.log` next to the game (`STATE` per second, plus `NAN_STAGE`, `REVERB_PROPS`, `VOICE_START`, `FEEDER_EOF` events) |
+| `SWAPPER_TRACE_NATIVE=verbose` | same, plus per-call tracing |
+| `SWAPPER_AUDIO_BYPASS=1` | skips the master DSP chain and limiter (isolation only) |
+| `SWAPPER_GAMEDATA=…` | run against game files outside the bundle |
+| `SWAPPER_MONO=…` | pick a specific Mono binary |
+
+```bash
+open -n "build/macos/The Swapper (macOS).app"                      # silent
+SWAPPER_TRACE_NATIVE=1 open -n "build/macos/The Swapper (macOS).app"  # instrumented
+```
 
 Set `SWAPPER_GAMEDATA` to run against game files elsewhere, `SWAPPER_MONO` to
 pick a specific Mono, and `SWAPPER_TRACE_NATIVE=1` to log native calls. Launcher
