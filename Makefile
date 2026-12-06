@@ -99,7 +99,11 @@ macos-lib:
 	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libwindows_stub.dylib" src/windows_stub.c
 	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsteam_api.dylib" src/steam_stub.c
 	$(MACOS_CC) $(MACOS_CFLAGS) $(MACOS_ARCH_FLAGS) -dynamiclib -o "$(MACOS_LIB_DIR)/libsdkencryptedappticket.dylib" src/steam_stub.c
-	@echo "rebuilt $(MACOS_LIB_DIR)"
+	cp packaging/macos/launcher.sh "$(MACOS_APP)/Contents/MacOS/TheSwapper"
+	cp packaging/macos/Info.plist "$(MACOS_APP)/Contents/Info.plist"
+	cp packaging/macos/config/TheSwapper.exe.config.template "$(MACOS_RES)/config/"
+	chmod +x "$(MACOS_APP)/Contents/MacOS/TheSwapper"
+	@echo "rebuilt $(MACOS_LIB_DIR) and refreshed launcher/plist/config"
 
 macos:
 	rm -rf "$(MACOS_APP)"

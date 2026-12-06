@@ -158,8 +158,13 @@ else
 fi
 STATUS=$?
 
-if [ "$STATUS" -ne 0 ]; then
-  die "The game exited with status $STATUS."
-fi
+# The game terminates itself on purpose when quitting on macOS:
+#   TE.ExitHelper.ExitForReal() -> Process.GetCurrentProcess().Kill()
+# which surfaces as SIGKILL (137). That is a clean shutdown, not a failure, so
+# stay quiet for it (and for a plain SIGTERM), and only complain about real
+# failures such as 134/139.
+case "$STATUS" in
+  0 | 9 | 137 | 143) exit 0 ;;
+esac
 
-exit 0
+die "The game exited with status $STATUS."
