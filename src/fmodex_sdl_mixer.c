@@ -165,14 +165,62 @@ static void release_owned_channel_chunk(int channel) {
     }
 }
 
+/* Hosts name their SDL shared libraries differently, and macOS has no useful
+ * default search path for bare sonames, so accept an explicit override first and
+ * then walk a list of plausible names. */
+static void *open_first(const char *const *names) {
+    for (int i = 0; names[i] != NULL; i++) {
+        void *library = dlopen(names[i], RTLD_LAZY | RTLD_GLOBAL);
+        if (library != NULL)
+            return library;
+    }
+
+    return NULL;
+}
+
+static void *open_sdl2(void) {
+    const char *override = getenv("SWAPPER_SDL2_LIB");
+    if (override != NULL && override[0] != '\0') {
+        void *library = dlopen(override, RTLD_LAZY | RTLD_GLOBAL);
+        if (library != NULL)
+            return library;
+    }
+
+#ifdef __APPLE__
+    static const char *const names[] = {"libSDL2-2.0.0.dylib", "libSDL2.dylib", NULL};
+#else
+    static const char *const names[] = {"libSDL2-2.0.so.0", "libSDL2-2.0.so", "libSDL2.so", NULL};
+#endif
+
+    return open_first(names);
+}
+
+static void *open_sdl2_mixer(void) {
+    const char *override = getenv("SWAPPER_SDL2_MIXER_LIB");
+    if (override != NULL && override[0] != '\0') {
+        void *library = dlopen(override, RTLD_LAZY | RTLD_GLOBAL);
+        if (library != NULL)
+            return library;
+    }
+
+#ifdef __APPLE__
+    static const char *const names[] = {"libSDL2_mixer-2.0.0.dylib", "libSDL2_mixer.dylib", NULL};
+#else
+    static const char *const names[] = {"libSDL2_mixer-2.0.so.0", "libSDL2_mixer-2.0.so",
+                                        "libSDL2_mixer.so", NULL};
+#endif
+
+    return open_first(names);
+}
+
 static int init_audio(void) {
     if (audio_loaded)
         return audio_ready;
 
     audio_loaded = 1;
 
-    void *sdl = dlopen("libSDL2-2.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    void *mixer = dlopen("libSDL2_mixer-2.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
+    void *sdl = open_sdl2();
+    void *mixer = open_sdl2_mixer();
 
     p_SDL_RWFromFile = (SDL_RWFromFileFn)load_symbol(sdl, "SDL_RWFromFile");
     p_Mix_OpenAudio = (Mix_OpenAudioFn)load_symbol(mixer, "Mix_OpenAudio");
