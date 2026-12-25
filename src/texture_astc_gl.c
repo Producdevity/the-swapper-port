@@ -752,14 +752,13 @@ static int try_astc_upload(const char *api, GLenum target, GLint level, GLsizei 
     }
 
     const char *gl_driver = getenv("SDL_VIDEO_GL_DRIVER");
-    /* gl4es accepts alpha-heavy font and detail ASTC uploads but samples transparent texels as
-     * opaque on the Mali blob. */
+    /* gl4es on the Mali blob draws the transparent texels of these ASTC textures as opaque. */
     if (gl4es_unsafe && gl_driver != NULL && strstr(gl_driver, "gl4es") != NULL)
         return 0;
 
     matched_uploads++;
     if (use_panfrost_bc3_fallback()) {
-        /* Compressed subimage updates are not portable; keep them on the original path. */
+        /* Not every driver can update part of a compressed texture. */
         if (strcmp(api, "glTexImage2D") != 0)
             return 0;
 
@@ -836,8 +835,6 @@ static int try_astc_upload(const char *api, GLenum target, GLint level, GLsizei 
 
         failed_uploads++;
         if (astc_advertised <= 0) {
-            /* If the driver accepts the extension poorly, fall back instead of risking broken
-             * draws. */
             astc_disabled = 1;
             fprintf(stderr, "SwapperASTC: disabling ASTC after rejected unadvertised upload\n");
         }
@@ -1000,8 +997,7 @@ void *dlsym(void *handle, const char *name) {
     if (!caller_is_mono_runtime(return_address))
         return real_dlsym(handle, name);
 
-    /* The managed GL wrapper can resolve entry points through dlsym, bypassing GetProcAddress
-     * hooks. */
+    /* Mono can look up GL functions with dlsym instead of GetProcAddress. */
     hooked = hooked_gl_symbol(name);
     if (hooked != NULL) {
         dlsym_hook_count++;

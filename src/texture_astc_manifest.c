@@ -660,8 +660,7 @@ static int write_entry(FILE *jobs, FILE *manifest, const char *source_path, cons
         selected_astc_rel = astc_sources[astc_source_count - 1].relative_path;
     }
 
-    /* The runtime hook only sees decoded upload bytes, so match the layouts the game may pass to
-     * GL. */
+    /* The game may upload a texture as RGBA, BGRA or RGB. */
     fprintf(manifest, "%016llx\t%u\t%u\t%s\t%s\t%s\t%s\t%s\n", (unsigned long long)rgba_hash,
             image->width, image->height, gl_format, selected_astc_rel, kind_name, relative_path,
             "rgba");
@@ -701,7 +700,7 @@ static int write_slice_entries(FILE *jobs, FILE *manifest, const char *cache_dir
                                enum texture_kind kind, const struct z_api *z) {
     const uint32_t slice_width = 1024;
 
-    /* Some large textures are uploaded as fixed-width strips instead of a single full image. */
+    /* The game uploads some wide textures as strips. */
     if (image->width <= slice_width || image->width % slice_width != 0)
         return 0;
 
@@ -769,7 +768,7 @@ static int write_raw_mips_entries(FILE *jobs, FILE *manifest, const char *cache_
     if (mips.size < 17)
         goto done;
 
-    /* Format 0 stores mip data as raw RGBA8. BC/DXT mips need a separate decoder. */
+    /* Format 0 is raw RGBA8. BC/DXT mips are not supported. */
     if (mips.data[0] != 0) {
         result = 0;
         goto done;
