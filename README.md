@@ -1,10 +1,9 @@
 # The Swapper - Linux ARM Port
 
-The Swapper ported to PortMaster-compatible devices and CFWs.
-This is for the Windows [Steam release of The Swapper](https://store.steampowered.com/app/231160/The_Swapper/).
+A PortMaster port of The Swapper for AArch64 handhelds. It uses the Windows version from
+[Steam](https://store.steampowered.com/app/231160/The_Swapper/).
 
-**This repository does not contain game data. Users must provide their own
-legally owned copy of the game.**
+**This repository contains no game data. You need your own copy of the game.**
 
 <img width="4032" height="3024" alt="TheSwapper_Anbernic_RG40XX-H" src="https://github.com/user-attachments/assets/33d81d3d-9d48-46e3-81b9-ffc88783fbfe" />
 
@@ -21,10 +20,9 @@ directory.
 
 ## Runtime
 
-The game is a .NET Framework 4 assembly. The port runs it through PortMaster's
-Mono runtime and supplies native Linux replacements for the Windows-only native
-libraries used by the game. A runtime texture hook uses a compressed cache to
-reduce graphics memory use without modifying the game assets.
+The game is a .NET Framework 4 program and runs on PortMaster's Mono runtime. The port replaces the
+game's Windows-only native libraries with Linux versions. It also loads compressed copies of the textures
+from a cache, to use less graphics memory. The game's own textures stay unmodified.
 
 ## Layout
 
@@ -36,104 +34,53 @@ reduce graphics memory use without modifying the game assets.
 
 ## Build
 
-Build the native compatibility libraries:
-
-```bash
-make
-```
-
-Or build in Docker:
+Build the native libraries in Docker:
 
 ```bash
 scripts/build-docker.sh
 ```
 
-Build a PortMaster staging tree:
-
-```bash
-make package
-```
-
-The package template includes the PortMaster support libraries required by this
-port. The build step adds the local compatibility shims into `libs.aarch64`.
+`make` builds them without Docker and needs `aarch64-linux-gnu-gcc`. `make package` also creates the package
+folder `build/package/ports/theswapper/`.
 
 ## Deploy
 
-After building, deploy the package over SSH:
+Build first, then run the script for the firmware on the device:
 
 ```bash
 scripts/deploy-muos.sh <ssh-host>
-```
-
-Deploy to a Knulli device:
-
-```bash
 scripts/deploy-knulli.sh <ssh-host>
-```
-
-Deploy to a ROCKNIX device:
-
-```bash
 scripts/deploy-rocknix.sh <ssh-host>
-```
-
-Deploy to an AmberELEC device:
-
-```bash
 scripts/deploy-amberelec.sh <ssh-host>
-```
-
-Deploy to an AArch64 dArkOS device:
-
-```bash
 scripts/deploy-darkos.sh <ssh-host>
 ```
 
-To test the same install path users will use, copy the zip into PortMaster's
-autoinstall folder:
+The dArkOS script needs an AArch64 dArkOS. The muOS script needs ImageMagick.
 
-```bash
-scripts/deploy-muos.sh --autoinstall <ssh-host>
-scripts/deploy-knulli.sh --autoinstall <ssh-host>
-scripts/deploy-rocknix.sh --autoinstall <ssh-host>
-scripts/deploy-amberelec.sh --autoinstall <ssh-host>
-scripts/deploy-darkos.sh --autoinstall <ssh-host>
-```
+To test the installation that players use, add `--autoinstall`. This copies the zip to PortMaster's
+autoinstall folder. Open PortMaster on the device to install it.
 
-Then open PortMaster on the device. PortMaster will install the zip and update
-the frontend metadata.
+The default folders are those of a device with one SD card. For two cards, set the folders on every
+firmware except muOS:
 
-The deploy scripts use the standard single-card PortMaster paths by default.
-The Knulli, ROCKNIX, AmberELEC, and dArkOS helpers also accept explicit directories for a two-SD-card setup:
+| Firmware | Default for `--ports-dir` | Default for `--autoinstall-dir` |
+| -------- | ------------------------- | ------------------------------- |
+| Knulli | `/userdata/roms/ports` | `/userdata/system/.local/share/PortMaster/autoinstall` |
+| ROCKNIX, AmberELEC | `/storage/roms/ports` | `/storage/roms/ports/PortMaster/autoinstall` |
+| dArkOS | `/roms/ports` | `/roms/tools/PortMaster/autoinstall` |
 
-```bash
-scripts/deploy-knulli.sh --ports-dir /userdata/roms/ports <ssh-host>
-scripts/deploy-knulli.sh --autoinstall-dir /userdata/system/.local/share/PortMaster/autoinstall <ssh-host>
-scripts/deploy-rocknix.sh --ports-dir /storage/roms/ports <ssh-host>
-scripts/deploy-rocknix.sh --autoinstall-dir /storage/roms/ports/PortMaster/autoinstall <ssh-host>
-scripts/deploy-amberelec.sh --ports-dir /storage/roms/ports <ssh-host>
-scripts/deploy-amberelec.sh --autoinstall-dir /storage/roms/ports/PortMaster/autoinstall <ssh-host>
-scripts/deploy-darkos.sh --ports-dir /roms/ports <ssh-host>
-scripts/deploy-darkos.sh --autoinstall-dir /roms/tools/PortMaster/autoinstall <ssh-host>
-```
-
-The host can also be provided with `SWAPPER_DEPLOY_HOST`.
-
-For local testing, `SWAPPER_GAMEFILES_DIR` can point at a Steam install folder
-to copy unmodified game files into `ports/theswapper/gamedata`.
-
-```bash
-SWAPPER_GAMEFILES_DIR=/path/to/The\ Swapper \
-scripts/deploy-muos.sh <ssh-host>
-```
-
-Set `SWAPPER_RESET_SETUP=1` to force the first-launch setup step to run again on
-the next launch and rebuild the compressed texture cache.
+| Variable | Effect |
+| -------- | ------ |
+| `SWAPPER_DEPLOY_HOST` | Device to use when no `<ssh-host>` is given |
+| `SWAPPER_GAMEFILES_DIR` | Steam install folder to copy to `ports/theswapper/gamedata` |
+| `SWAPPER_RESET_SETUP=1` | Runs the first-launch setup again on the next launch and rebuilds the texture cache |
 
 ## First Launch
 
-The launcher uses PortMaster's patcher UI for first-run setup. The setup step
-validates the game files, installs the Mono DLL map, builds the compressed
-texture cache, seeds a low-spec profile if no profile exists yet, and marks
-setup complete. The seeded profile disables the improved graphics settings to
-reduce memory use on 1 GB devices.
+PortMaster's patcher runs the setup, which:
+
+1. checks the game files,
+2. installs the Mono DLL map,
+3. builds the compressed texture cache,
+4. adds a profile if there is none. It turns off the improved graphics settings, to use less memory on
+   devices with 1 GB of RAM.

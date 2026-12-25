@@ -14,7 +14,7 @@ mainSettings.ini
 data/
 ```
 
-On first launch, the PortMaster setup screen validates the files, prepares the local configuration, and builds a compressed texture cache without modifying your `gamedata` files.
+The first launch checks the files and builds a cache of compressed textures. This takes a few minutes.
 
 ### Steam Instructions
 

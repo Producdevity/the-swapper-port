@@ -47,13 +47,13 @@ Test all major resolutions:
 
 ## Script Conventions
 
-The launch script follows the standard PortMaster Mono lifecycle (tasksetter, CFW GL configuration via `libgl_${CFW_NAME}.txt`, `pm_finish`). Non-standard elements:
+The launch script follows PortMaster's Mono ports (tasksetter, `libgl_${CFW_NAME}.txt`, `pm_finish`), with these additions:
 
-- **First-launch patcher**: uses `utils/patcher.txt` to build the ASTC texture cache without modifying the game assets.
-- **Texture compression hook** (`libtexture_astc.so` via `LD_PRELOAD`): substitutes pre-compressed ASTC textures on supported drivers. Mali-G31 Panfrost uses runtime BC3 compression because its advertised native ASTC path crashes when sampled. On gl4es, alpha-heavy font and TGA detail textures stay uncompressed because its otherwise accepted ASTC upload renders transparent texels as opaque on the Mali blob.
-- **FMOD compatibility layer** (`libfmodex.so`): translates FMOD audio calls to SDL_mixer, including streaming for large audio assets.
-- **Steam shim** (`libsteam_api.so`): reports Steam as unavailable. Doesn't emulate, bypass ownership, or decrypt tickets.
-- **`MONO_MANAGED_WATCHER=1`**: to prevent a Mono FileSystemWatcher infinite-recursion crash.
+- **First-launch patcher**: uses `utils/patcher.txt` to build the ASTC texture cache. The game's textures stay unmodified.
+- **Texture compression hook** (`libtexture_astc.so` via `LD_PRELOAD`): loads the ASTC textures from the cache on supported drivers. Panfrost on the Mali-G31 advertises ASTC but crashes when it draws such a texture, so the driver compresses the textures to BC3 there. With gl4es on the Mali blob, transparent parts of ASTC textures become opaque, so font and TGA detail textures with much transparency stay uncompressed.
+- **FMOD compatibility layer** (`libfmodex.so`): translates FMOD audio calls to SDL_mixer and streams large audio files.
+- **Steam shim** (`libsteam_api.so`): reports Steam as unavailable. It does not emulate Steam, bypass ownership checks or decrypt tickets.
+- **`MONO_MANAGED_WATCHER=1`**: prevents a crash from infinite recursion in Mono's FileSystemWatcher.
 
 ## Additional Resources
 
