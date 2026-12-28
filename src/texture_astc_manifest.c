@@ -46,13 +46,7 @@ struct astc_source {
     char relative_path[PATH_MAX];
 };
 
-enum texture_kind {
-    TEXTURE_SKIP,
-    TEXTURE_NORMAL,
-    TEXTURE_COLOR,
-    TEXTURE_DETAIL,
-    TEXTURE_FONT
-};
+enum texture_kind { TEXTURE_SKIP, TEXTURE_NORMAL, TEXTURE_COLOR, TEXTURE_DETAIL, TEXTURE_FONT };
 
 static struct astc_source *astc_sources;
 static size_t astc_source_count;
@@ -225,9 +219,8 @@ static int decode_png_rgba8(const char *path, const struct z_api *z, struct imag
 
             width = read_be32(chunk);
             height = read_be32(chunk + 4);
-            if (width == 0 || height == 0 || chunk[8] != 8 ||
-                (chunk[9] != 2 && chunk[9] != 6) || chunk[10] != 0 || chunk[11] != 0 ||
-                chunk[12] != 0)
+            if (width == 0 || height == 0 || chunk[8] != 8 || (chunk[9] != 2 && chunk[9] != 6) ||
+                chunk[10] != 0 || chunk[11] != 0 || chunk[12] != 0)
                 goto done;
             components = chunk[9] == 6 ? 4 : 3;
         } else if (memcmp(type, "IDAT", 4) == 0) {
@@ -632,8 +625,9 @@ static int write_entry(FILE *jobs, FILE *manifest, const char *source_path, cons
     char astc_path[PATH_MAX];
     const char *block = kind == TEXTURE_COLOR ? "8x8" : kind == TEXTURE_FONT ? "4x4" : "6x6";
     const char *profile = "-cl";
-    const char *gl_format =
-        kind == TEXTURE_COLOR ? "0x93B7" : kind == TEXTURE_FONT ? "0x93B0" : "0x93B4";
+    const char *gl_format = kind == TEXTURE_COLOR  ? "0x93B7"
+                            : kind == TEXTURE_FONT ? "0x93B0"
+                                                   : "0x93B4";
     const char *kind_name = kind == TEXTURE_NORMAL   ? "normal"
                             : kind == TEXTURE_FONT   ? "font"
                             : kind == TEXTURE_DETAIL ? "detail"
@@ -653,8 +647,8 @@ static int write_entry(FILE *jobs, FILE *manifest, const char *source_path, cons
         if (mkdir_p_for_file(astc_path) != 0)
             return -1;
 
-        fprintf(jobs, "%s\t%s\t%s\t%s\t%s\t%u\t%u\t%s\n", source_path, astc_path, profile,
-                block, kind_name, image->width, image->height, relative_path);
+        fprintf(jobs, "%s\t%s\t%s\t%s\t%s\t%u\t%u\t%s\n", source_path, astc_path, profile, block,
+                kind_name, image->width, image->height, relative_path);
         if (remember_astc_source(rgba_hash, image->width, image->height, block, astc_rel) != 0)
             return -1;
         selected_astc_rel = astc_sources[astc_source_count - 1].relative_path;

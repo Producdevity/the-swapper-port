@@ -75,13 +75,13 @@ prepare_astc_cache() {
       fail "ASTC compression failed for $relative_path."
     fi
     compressed_count=$((compressed_count + 1))
-  done < "$ASTC_JOBS"
+  done <"$ASTC_JOBS"
 
   [ "$compressed_count" -gt 0 ] || fail "ASTC texture cache did not produce any compressed textures."
   while IFS="$(printf '\t')" read -r _source_path astc_path _profile _block _kind _width _height relative_path; do
     [ -n "$astc_path" ] || continue
     [ -f "$astc_path" ] || fail "ASTC texture cache is incomplete: missing $relative_path."
-  done < "$ASTC_JOBS"
+  done <"$ASTC_JOBS"
 
   find "$ASTC_CACHE_DIR/.generated-mips" "$ASTC_CACHE_DIR/.generated-slices" \
     -type f -name "*.png" -delete 2>/dev/null || true

@@ -321,8 +321,7 @@ static void load_manifest(void) {
             entry.upload_format = GL_RGB;
         else
             continue;
-        entry.gl4es_unsafe =
-            strcmp(kind_text, "font") == 0 || strcmp(kind_text, "detail") == 0;
+        entry.gl4es_unsafe = strcmp(kind_text, "font") == 0 || strcmp(kind_text, "detail") == 0;
         if (snprintf(entry.path, sizeof(entry.path), "%s/%s", cache_dir, path_text) >=
             (int)sizeof(entry.path)) {
             continue;
@@ -406,11 +405,10 @@ static int use_panfrost_bc3_fallback(void) {
     renderer = real_gl_get_string == NULL ? NULL : (const char *)real_gl_get_string(GL_RENDERER);
     extensions =
         real_gl_get_string == NULL ? NULL : (const char *)real_gl_get_string(GL_EXTENSIONS);
-    panfrost_bc3_fallback =
-        renderer != NULL && strstr(renderer, "Mali-G31") != NULL &&
-        strstr(renderer, "Panfrost") != NULL && extensions != NULL &&
-        (extension_contains(extensions, "GL_EXT_texture_compression_s3tc") ||
-         extension_contains(extensions, "GL_ANGLE_texture_compression_dxt5"));
+    panfrost_bc3_fallback = renderer != NULL && strstr(renderer, "Mali-G31") != NULL &&
+                            strstr(renderer, "Panfrost") != NULL && extensions != NULL &&
+                            (extension_contains(extensions, "GL_EXT_texture_compression_s3tc") ||
+                             extension_contains(extensions, "GL_ANGLE_texture_compression_dxt5"));
     return panfrost_bc3_fallback;
 }
 
@@ -715,8 +713,8 @@ static void log_compressed_call(const char *api, const char *method, GLint level
     fprintf(stderr,
             "SwapperASTC: compressed call %s method=%s level=%d width=%d height=%d "
             "format=0x%x hash=%016llx payload=%zu path=%s\n",
-            api, method, level, width, height, entry->internal_format,
-            (unsigned long long)hash, payload_size, entry->path);
+            api, method, level, width, height, entry->internal_format, (unsigned long long)hash,
+            payload_size, entry->path);
     fflush(stderr);
 }
 
@@ -770,8 +768,8 @@ static int try_astc_upload(const char *api, GLenum target, GLint level, GLsizei 
             fflush(stderr);
         }
 
-        real_gl_tex_image_2d(target, level, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, width, height,
-                             border, format, type, pixels);
+        real_gl_tex_image_2d(target, level, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, width, height, border,
+                             format, type, pixels);
         GLenum error = real_gl_get_error == NULL ? GL_NO_ERROR : real_gl_get_error();
         if (error == GL_NO_ERROR) {
             replaced_uploads++;

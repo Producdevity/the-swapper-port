@@ -40,12 +40,18 @@ autoinstall="${SWAPPER_AUTOINSTALL:-0}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --root)
-      [ "$#" -ge 2 ] || { usage; exit 2; }
+      [ "$#" -ge 2 ] || {
+        usage
+        exit 2
+      }
       root="$2"
       shift 2
       ;;
     --ports-dir)
-      [ "$#" -ge 2 ] || { usage; exit 2; }
+      [ "$#" -ge 2 ] || {
+        usage
+        exit 2
+      }
       ports_dir="$2"
       shift 2
       ;;
@@ -54,12 +60,18 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --autoinstall-dir)
-      [ "$#" -ge 2 ] || { usage; exit 2; }
+      [ "$#" -ge 2 ] || {
+        usage
+        exit 2
+      }
       autoinstall_dir="$2"
       shift 2
       ;;
     --gamefiles-dir)
-      [ "$#" -ge 2 ] || { usage; exit 2; }
+      [ "$#" -ge 2 ] || {
+        usage
+        exit 2
+      }
       gamefiles_dir="$2"
       shift 2
       ;;
@@ -71,7 +83,7 @@ while [ "$#" -gt 0 ]; do
       reset_profiles=1
       shift
       ;;
-    -h|--help)
+    -h | --help)
       usage
       exit 0
       ;;

@@ -17,7 +17,7 @@ while [ "$#" -gt 0 ]; do
       reset_profiles=1
       shift
       ;;
-    -h|--help)
+    -h | --help)
       echo "Usage: $0 [--autoinstall] [--reset-profiles] <ssh-host>" >&2
       echo "Or set SWAPPER_DEPLOY_HOST and optionally SWAPPER_AUTOINSTALL=1 or SWAPPER_RESET_PROFILES=1." >&2
       exit 0
@@ -130,7 +130,7 @@ if ! command -v magick >/dev/null 2>&1; then
   echo "ImageMagick is required for muOS catalogue artwork: brew install imagemagick" >&2
   exit 1
 fi
-python3 - "$package_root/gameinfo.xml" > "$metadata_tmp/The Swapper.txt" <<'PY'
+python3 - "$package_root/gameinfo.xml" >"$metadata_tmp/The Swapper.txt" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
 
