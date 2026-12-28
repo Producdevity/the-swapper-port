@@ -43,6 +43,9 @@ scripts/build-docker.sh
 `make` builds them without Docker and needs `aarch64-linux-gnu-gcc`. `make package` also creates the package
 folder `build/package/ports/theswapper/`.
 
+Install [pre-commit](https://pre-commit.com) and run `pre-commit install` once. It formats and lints each commit;
+`pre-commit run --all-files` checks the whole repository.
+
 ## Deploy
 
 Build first, then run the script for the firmware on the device:
